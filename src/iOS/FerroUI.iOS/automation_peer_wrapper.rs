@@ -267,6 +267,34 @@ fn node_key(node: &dyn IAccessibilityNode) -> AccessibilityNodeId {
     node.node_id()
 }
 
+/// Whether the tabs at the bottom are all there is to read in the node, however deep they are in
+/// it. `None` if there is nothing to read.
+#[cfg(any(target_os = "ios", test))]
+fn reads_only_bottom_tabs(node: &dyn IAccessibilityNode) -> Option<bool> {
+    // The node of a native control answers almost no member.
+    if node.is_interop() {
+        return Some(false);
+    }
+    if node.is_offscreen() {
+        return None;
+    }
+    if node.is_bottom_tab() {
+        return Some(true);
+    }
+    if node.is_control_element() && (!is_container_type(node.role()) || node.as_selection_item().is_some()) {
+        return Some(false);
+    }
+    let mut found = None;
+    for child in node.children().iter() {
+        match reads_only_bottom_tabs(&**child) {
+            Some(true) => found = Some(true),
+            Some(false) => return Some(false),
+            None => {}
+        }
+    }
+    found
+}
+
 /// Wraps an accessibility node for the accessibility of UIKit.
 #[cfg(any(target_os = "ios", test))]
 pub(crate) struct AutomationPeerWrapper {
@@ -556,6 +584,13 @@ impl AutomationPeerWrapper {
         for wrapper in removed {
             wrapper.dispose();
         }
+
+        // VoiceOver reads the tabs at the bottom after the page, but a tab control lays them out
+        // before it. The sort keeps the order of the others.
+        children.sort_by_cached_key(|child| match child {
+            AccessibilityChild::Wrapper(child) => reads_only_bottom_tabs(&*child.node) == Some(true),
+            AccessibilityChild::NativeView(_) => false,
+        });
 
         *self.children_list.borrow_mut() = children;
     }
@@ -1965,6 +2000,47 @@ mod tests {
             wrapper.update_all_properties();
             assert_eq!(Some(name.to_string()), wrapper.accessibility_label());
         }
+    }
+
+    #[test]
+    fn the_tabs_at_the_bottom_come_after_the_page_and_the_tabs_at_the_top_before_it() {
+        for (at_bottom, expected) in
+            [(true, ["Heading", "Text", "Strip"]), (false, ["Strip", "Heading", "Text"])]
+        {
+            let tab_control = MockNode::panel("");
+            // The row is deep in the strip, next to two parts with nothing to read.
+            let strip = MockNode::panel("Strip");
+            let scroller = MockNode::panel("");
+            scroller.add_child(MockNode::panel(""));
+            scroller.add_child(MockNode::panel(""));
+            scroller.add_child(tab_row("", at_bottom));
+            strip.add_child(scroller);
+            tab_control.add_child(strip);
+            tab_control.add_child(MockNode::text_box("Heading"));
+            tab_control.add_child(MockNode::text_box("Text"));
+
+            let (wrapper, _view) = wrapper_of_node(&tab_control);
+            assert_eq!(3, wrapper.accessibility_element_count());
+            let order = [0, 1, 2]
+                .map(|index| wrapper.get_accessibility_element_at(index).unwrap().accessibility_label().unwrap());
+            assert_eq!(expected.map(String::from), order);
+        }
+    }
+
+    #[test]
+    fn a_page_with_tabs_at_the_bottom_keeps_its_place() {
+        let page = MockNode::panel("Page");
+        page.add_child(tab_row("", true));
+        page.add_child(MockNode::text_box("Heading"));
+        let window = MockNode::panel("");
+        window.add_child(page);
+        window.add_child(MockNode::text_box("Player"));
+
+        let (wrapper, _view) = wrapper_of_node(&window);
+        assert_eq!(2, wrapper.accessibility_element_count());
+        let order =
+            [0, 1].map(|index| wrapper.get_accessibility_element_at(index).unwrap().accessibility_label().unwrap());
+        assert_eq!(["Page", "Player"].map(String::from), order);
     }
 
     #[test]
