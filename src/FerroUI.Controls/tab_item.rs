@@ -148,6 +148,9 @@ impl TabItem {
             .override_default_value::<TabItem>(Some(crate::automation::peers::AutomationControlType::TabItem));
         crate::automation::AutomationProperties::is_offscreen_behavior_property()
             .override_default_value::<TabItem>(crate::automation::IsOffscreenBehavior::FromClip);
+        crate::automation::accessibility_adapter::register_bottom_tab_check(|control| {
+            control.downcast_ref::<TabItem>().is_some_and(|tab| tab.tab_strip_placement() == Some(Dock::Bottom))
+        });
         AccessKeyHandler::access_key_pressed_event().add_class_handler::<TabItem>(Self::on_access_key_pressed).detach();
     }
 

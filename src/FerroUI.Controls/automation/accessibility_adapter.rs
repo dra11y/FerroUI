@@ -19,11 +19,17 @@ pub(crate) struct PopupRootAccessibilityHooks {
 }
 
 static PASSWORD_CONTROL_CHECK: OnceLock<fn(&Control) -> bool> = OnceLock::new();
+static BOTTOM_TAB_CHECK: OnceLock<fn(&Control) -> bool> = OnceLock::new();
 static POPUP_ROOT_HOOKS: OnceLock<PopupRootAccessibilityHooks> = OnceLock::new();
 static SCROLL_BAR_PEER_HOOK: OnceLock<fn(&Ref<AutomationPeer>, bool) -> Option<Ref<AutomationPeer>>> = OnceLock::new();
 
 pub(crate) fn register_password_control_check(check: fn(&Control) -> bool) {
     let _ = PASSWORD_CONTROL_CHECK.set(check);
+}
+
+/// Registered by `TabItem`, so that apps without tabs do not link it.
+pub(crate) fn register_bottom_tab_check(check: fn(&Control) -> bool) {
+    let _ = BOTTOM_TAB_CHECK.set(check);
 }
 
 pub(crate) fn register_popup_root_hooks(hooks: PopupRootAccessibilityHooks) {
@@ -357,6 +363,11 @@ impl IAccessibilityNode for AutomationPeerAccessibilityNode {
         let owner = self.owner_control()?;
         let size = AutomationProperties::get_size_of_set(&owner);
         (size > 0).then_some(size)
+    }
+
+    fn is_bottom_tab(&self) -> bool {
+        let Some(check) = BOTTOM_TAB_CHECK.get() else { return false };
+        self.owner_control().is_some_and(|owner| check(&owner))
     }
 
     fn bounding_rectangle(&self) -> Rect {
