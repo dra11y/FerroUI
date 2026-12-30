@@ -370,6 +370,10 @@ impl IAccessibilityNode for AutomationPeerAccessibilityNode {
         self.owner_control().is_some_and(|owner| check(&owner))
     }
 
+    fn is_segmented_control(&self) -> bool {
+        self.0.is_segmented_control()
+    }
+
     fn bounding_rectangle(&self) -> Rect {
         if self.is_interop() {
             return Rect::default();

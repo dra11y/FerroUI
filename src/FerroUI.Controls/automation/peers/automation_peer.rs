@@ -67,6 +67,8 @@ ferro_class! {
         fn is_enabled_core(this) -> bool;
         fn is_keyboard_focusable_core(this) -> bool;
         fn is_offscreen_core(this) -> bool;
+        /// Whether the element is a row of joined buttons for choosing among a few options.
+        fn is_segmented_control_core(this) -> bool;
         fn set_focus_core(this);
         fn show_context_menu_core(this) -> bool;
         fn get_live_setting_core(this) -> AutomationLiveSetting;
@@ -238,6 +240,10 @@ ferroui_base::ferro_overrides! { impl AutomationPeerImpl for AutomationPeer {
     }
 
     fn is_offscreen_core(_this: &Self) -> bool {
+        false
+    }
+
+    fn is_segmented_control_core(_this: &Self) -> bool {
         false
     }
 
@@ -558,6 +564,11 @@ impl AutomationPeer {
     /// Gets whether the element represents a dialog.
     pub fn is_dialog(&self) -> bool {
         self.is_element_available() && self.is_dialog_core()
+    }
+
+    /// Gets whether the element is a row of joined buttons for choosing among a few options.
+    pub fn is_segmented_control(&self) -> bool {
+        self.is_element_available() && self.is_segmented_control_core()
     }
 
     /// Gets a value indicating whether the control is enabled for user interaction.

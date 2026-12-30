@@ -6988,3 +6988,6 @@
 6987	method ferroui_controls::AppBuilder::with_data_annotations_validation
 6988	trait_method ferroui_controls::platform::IWindowingPlatform::supports_windows
 6989	static_method ferroui_controls::platform::PlatformManager::supports_windows
+6990	method ferroui_controls::automation::peers::AutomationPeer::is_segmented_control
+6991	trait_method ferroui_controls::automation::IAccessibilityNode::is_bottom_tab
+6992	trait_method ferroui_controls::automation::IAccessibilityNode::is_segmented_control

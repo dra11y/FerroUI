@@ -189,6 +189,10 @@ pub trait IAccessibilityNode: 'static {
     fn is_bottom_tab(&self) -> bool {
         false
     }
+    /// Whether this node is a row of joined buttons for choosing among a few options.
+    fn is_segmented_control(&self) -> bool {
+        false
+    }
 
     // -- Geometry & coordinates --
 

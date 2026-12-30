@@ -13876,6 +13876,18 @@ pub unsafe extern "C" fn ferro_automation_peer_is_dialog(object: FerroHandle, ou
     })
 }
 
+/// Calls `ferroui_controls::automation::peers::AutomationPeer::is_segmented_control` (generated; see `include/ferroui_controls.h`). UI thread only.
+#[no_mangle]
+pub unsafe extern "C" fn ferro_automation_peer_is_segmented_control(object: FerroHandle, out: *mut bool) -> FerroStatus {
+    shim::run(|| {
+        let out = unsafe { shim::out(out) }?;
+        let receiver = shim::object::<::ferroui_controls::automation::peers::AutomationPeer>(object)?;
+        let result = ::ferroui_controls::automation::peers::AutomationPeer::is_segmented_control(&receiver);
+        out.set(result);
+        Ok(())
+    })
+}
+
 /// Calls `ferroui_controls::automation::peers::AutomationPeer::is_enabled` (generated; see `include/ferroui_controls.h`). UI thread only.
 #[no_mangle]
 pub unsafe extern "C" fn ferro_automation_peer_is_enabled(object: FerroHandle, out: *mut bool) -> FerroStatus {
@@ -82261,6 +82273,36 @@ pub unsafe extern "C" fn ferro_i_accessibility_node_size_of_set(this: FerroHandl
         ::ferroui_capi_base::opaque::with_dyn::<dyn ::ferroui_controls::automation::IAccessibilityNode, _>(this, |receiver| {
             let result = ::ferroui_controls::automation::IAccessibilityNode::size_of_set(receiver);
             match result { Some(result) => { present.set(true); out.set(result); } None => present.set(false), }
+            Ok(())
+        })?;
+        Ok(())
+    })
+}
+
+/// Calls `ferroui_controls::automation::IAccessibilityNode::is_bottom_tab` (generated; see `include/ferroui_controls.h`). UI thread only.
+#[no_mangle]
+pub unsafe extern "C" fn ferro_i_accessibility_node_is_bottom_tab(this: FerroHandle, out: *mut bool) -> FerroStatus {
+    shim::run(|| {
+        let out = unsafe { shim::out(out) }?;
+        shim::ui()?;
+        ::ferroui_capi_base::opaque::with_dyn::<dyn ::ferroui_controls::automation::IAccessibilityNode, _>(this, |receiver| {
+            let result = ::ferroui_controls::automation::IAccessibilityNode::is_bottom_tab(receiver);
+            out.set(result);
+            Ok(())
+        })?;
+        Ok(())
+    })
+}
+
+/// Calls `ferroui_controls::automation::IAccessibilityNode::is_segmented_control` (generated; see `include/ferroui_controls.h`). UI thread only.
+#[no_mangle]
+pub unsafe extern "C" fn ferro_i_accessibility_node_is_segmented_control(this: FerroHandle, out: *mut bool) -> FerroStatus {
+    shim::run(|| {
+        let out = unsafe { shim::out(out) }?;
+        shim::ui()?;
+        ::ferroui_capi_base::opaque::with_dyn::<dyn ::ferroui_controls::automation::IAccessibilityNode, _>(this, |receiver| {
+            let result = ::ferroui_controls::automation::IAccessibilityNode::is_segmented_control(receiver);
+            out.set(result);
             Ok(())
         })?;
         Ok(())

@@ -12,7 +12,7 @@
 #[cfg(any(target_os = "ios", test))]
 use ferroui_accessibility_contracts::{
     AccessibilityNodeId, AccessibilityRole, AutomationElementIdentifiers, AutomationProperty, IAccessibilityNode,
-    ISelectionItemPattern, RangeValuePatternIdentifiers, ScrollAmount, SelectionItemPatternIdentifiers,
+    ISelectionItemPattern, RangeValuePatternIdentifiers, ScrollAmount, SelectionItemPatternIdentifiers, ToggleState,
     ValuePatternIdentifiers,
 };
 #[cfg(any(target_os = "ios", test))]
@@ -57,6 +57,8 @@ pub enum AccessibilityContainerType {
     List = 2,
     Landmark = 3,
     SemanticGroup = 4,
+    /// What a `UISegmentedControl` has. The headers of UIKit have no constant for it.
+    SegmentedControl = 11,
 }
 
 /// The direction of a scroll of assistive technology, with the values of
@@ -411,7 +413,29 @@ impl AutomationPeerWrapper {
     pub(crate) fn accessibility_traits(&self) -> AccessibilityTraits {
         let mut traits = self.accessibility_traits.get();
         traits.set(AccessibilityTraits::TAB_BAR, self.is_tab_bar());
+        if self.segmented_control().is_some() {
+            let is_selected = match self.node.as_selection_item() {
+                Some(provider) => provider.is_selected(),
+                None => self.node.as_toggle().is_some_and(|provider| provider.toggle_state() == ToggleState::On),
+            };
+            traits.insert(AccessibilityTraits::BUTTON);
+            traits.set(AccessibilityTraits::SELECTED, is_selected);
+        }
         traits
+    }
+
+    /// The segmented control the element is a segment of.
+    fn segmented_control(&self) -> Option<Rc<AutomationPeerWrapper>> {
+        self.parent().filter(|parent| parent.node.is_segmented_control())
+    }
+
+    /// The index of a segment in its segmented control, and the number of the segments. UIKit
+    /// counts the tabs of a tab bar itself, but not these.
+    pub(crate) fn segment_position(&self) -> Option<(usize, usize)> {
+        let children = self.segmented_control()?.node.children();
+        let shown: Vec<_> = children.iter().filter(|child| !child.is_offscreen()).collect();
+        let index = shown.iter().position(|child| child.node_id() == self.node.node_id())?;
+        Some((index, shown.len()))
     }
 
     pub(crate) fn accessibility_responds_to_user_interaction(&self) -> bool {
@@ -424,6 +448,7 @@ impl AutomationPeerWrapper {
 
     pub(crate) fn accessibility_container_type(&self) -> AccessibilityContainerType {
         match self.accessibility_container_type.get() {
+            _ if self.node.is_segmented_control() => AccessibilityContainerType::SegmentedControl,
             // VoiceOver says the name of a group when it enters it.
             AccessibilityContainerType::None if self.is_tab_bar() => AccessibilityContainerType::SemanticGroup,
             container_type => container_type,
@@ -779,9 +804,9 @@ mod uikit {
     use ferroui_windowing_contracts::platform::ITopLevelImpl;
     use objc2::rc::{Retained, Weak as ObjcWeak};
     use objc2::runtime::AnyObject;
-    use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
+    use objc2::{define_class, msg_send, sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly};
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-    use objc2_foundation::{NSArray, NSInteger, NSObjectProtocol, NSString};
+    use objc2_foundation::{NSArray, NSInteger, NSObjectProtocol, NSRange, NSString};
     use objc2_ui_kit::{
         NSObjectUIAccessibility, UIAccessibilityElement, UIAccessibilityPageScrolledNotification,
         UIAccessibilityPostNotification, UIAccessibilityScrollDirection, UITabBar, UIView,
@@ -949,6 +974,20 @@ mod uikit {
                 self.wrapper().map_or(0, |wrapper| wrapper.accessibility_traits().bits())
             }
 
+            /// The place of a segment in its segmented control. UIKit answers for every other
+            /// element: it counts the tabs of a tab bar.
+            #[unsafe(method(accessibilityRowRange))]
+            fn accessibility_row_range(&self) -> NSRange {
+                if let Some((index, count)) = self.wrapper().and_then(|wrapper| wrapper.segment_position()) {
+                    return NSRange::new(index, count);
+                }
+                if UIAccessibilityElement::class().instance_method(sel!(accessibilityRowRange)).is_none() {
+                    return NSRange::new(NOT_FOUND as usize, 0);
+                }
+                // SAFETY: the superclass has the method, which takes nothing and returns a range.
+                unsafe { msg_send![super(self), accessibilityRowRange] }
+            }
+
             #[unsafe(method(accessibilityRespondsToUserInteraction))]
             fn accessibility_responds_to_user_interaction(&self) -> bool {
                 self.wrapper().is_some_and(|wrapper| wrapper.accessibility_responds_to_user_interaction())
@@ -1060,7 +1099,8 @@ mod tests {
     use super::*;
     use ferroui_accessibility_contracts::{
         AccessibilityLandmark, AccessibilityPropertyChangedEventArgs, AccessibilityPropertyValue, AccessibilityState,
-        AutomationError, IInvokePattern, IRangeValuePattern, ITogglePattern, IValuePattern, ProviderError, ToggleState,
+        AutomationError, IInvokePattern, IRangeValuePattern, ISelectionPattern, ITogglePattern, IValuePattern,
+        ProviderError,
     };
     use ferroui_platform_core::utilities::HandlerList;
     use ferroui_platform_core::Disposable;
@@ -1121,6 +1161,9 @@ mod tests {
         help_text: RefCell<Option<String>>,
         full_description: RefCell<Option<String>>,
         bottom_tab: Cell<bool>,
+        segmented_control: Cell<bool>,
+        /// Whether the node is selected, for one that can be.
+        selected: Cell<Option<bool>>,
         landmark: Cell<Option<AccessibilityLandmark>>,
         enabled: Cell<bool>,
         offscreen: Cell<bool>,
@@ -1148,6 +1191,8 @@ mod tests {
                 help_text: RefCell::new(None),
                 full_description: RefCell::new(None),
                 bottom_tab: Cell::new(false),
+                segmented_control: Cell::new(false),
+                selected: Cell::new(None),
                 landmark: Cell::new(None),
                 enabled: Cell::new(true),
                 offscreen: Cell::new(false),
@@ -1180,6 +1225,8 @@ mod tests {
                 help_text: RefCell::new(None),
                 full_description: RefCell::new(None),
                 bottom_tab: Cell::new(false),
+                segmented_control: Cell::new(false),
+                selected: Cell::new(None),
                 landmark: Cell::new(None),
                 enabled: Cell::new(true),
                 offscreen: Cell::new(false),
@@ -1206,6 +1253,8 @@ mod tests {
                 help_text: RefCell::new(None),
                 full_description: RefCell::new(None),
                 bottom_tab: Cell::new(false),
+                segmented_control: Cell::new(false),
+                selected: Cell::new(None),
                 landmark: Cell::new(None),
                 enabled: Cell::new(true),
                 offscreen: Cell::new(false),
@@ -1232,6 +1281,8 @@ mod tests {
                 help_text: RefCell::new(None),
                 full_description: RefCell::new(None),
                 bottom_tab: Cell::new(false),
+                segmented_control: Cell::new(false),
+                selected: Cell::new(None),
                 landmark: Cell::new(None),
                 enabled: Cell::new(true),
                 offscreen: Cell::new(false),
@@ -1258,6 +1309,8 @@ mod tests {
                 help_text: RefCell::new(None),
                 full_description: RefCell::new(None),
                 bottom_tab: Cell::new(false),
+                segmented_control: Cell::new(false),
+                selected: Cell::new(None),
                 landmark: Cell::new(None),
                 enabled: Cell::new(true),
                 offscreen: Cell::new(false),
@@ -1330,6 +1383,30 @@ mod tests {
             if let Some(clicks) = &self.0.invoke_clicks {
                 clicks.set(clicks.get() + 1);
             }
+            Ok(())
+        }
+    }
+
+    struct MockSelection(Rc<MockNode>);
+    impl ISelectionItemPattern for MockSelection {
+        fn node(&self) -> Rc<dyn IAccessibilityNode> {
+            self.0.clone()
+        }
+        fn is_selected(&self) -> bool {
+            self.0.selected.get() == Some(true)
+        }
+        fn selection_container(&self) -> Option<Rc<dyn ISelectionPattern>> {
+            None
+        }
+        fn add_to_selection(&self) -> Result<(), AutomationError> {
+            self.select()
+        }
+        fn remove_from_selection(&self) -> Result<(), AutomationError> {
+            self.0.selected.set(Some(false));
+            Ok(())
+        }
+        fn select(&self) -> Result<(), AutomationError> {
+            self.0.selected.set(Some(true));
             Ok(())
         }
     }
@@ -1437,6 +1514,13 @@ mod tests {
         }
         fn is_bottom_tab(&self) -> bool {
             self.bottom_tab.get()
+        }
+        fn is_segmented_control(&self) -> bool {
+            self.segmented_control.get()
+        }
+        fn as_selection_item(&self) -> Option<Rc<dyn ISelectionItemPattern>> {
+            self.selected.get()?;
+            Some(Rc::new(MockSelection(self.this.upgrade()?)))
         }
         fn bounding_rectangle(&self) -> Rect {
             self.bounds.get()
@@ -1765,6 +1849,7 @@ mod tests {
         for tab in ["Home", "Search"] {
             let tab = MockNode::new(AccessibilityRole::TabItem, tab);
             tab.bottom_tab.set(at_bottom);
+            tab.selected.set(Some(row.children.borrow().is_empty()));
             row.add_child(tab);
         }
         row
@@ -1781,11 +1866,69 @@ mod tests {
             assert_eq!(0x8000, wrapper.accessibility_traits().bits());
             assert_eq!(4, wrapper.accessibility_container_type() as isize);
             assert!(!wrapper.is_accessibility_element());
-            for index in 0..2 {
+            for (index, traits) in [(0, 0x1000_0009), (1, 0x1000_0001)] {
                 let tab = wrapper.get_accessibility_element_at(index).unwrap();
-                assert_eq!(0x1000_0001, tab.accessibility_traits().bits());
+                assert!(tab.is_accessibility_element());
+                assert_eq!(traits, tab.accessibility_traits().bits());
+                assert_eq!(None, tab.segment_position());
             }
         }
+    }
+
+    /// A row of three choices, the second of them chosen.
+    fn choices(choice: impl Fn(&str, bool) -> Rc<MockNode>) -> Rc<MockNode> {
+        let row = MockNode::new(AccessibilityRole::Group, "");
+        for name in ["Day", "Week", "Month"] {
+            row.add_child(choice(name, name == "Week"));
+        }
+        row
+    }
+
+    fn radio_button(name: &str, is_chosen: bool) -> Rc<MockNode> {
+        let button = MockNode::new(AccessibilityRole::RadioButton, name);
+        button.selected.set(Some(is_chosen));
+        button
+    }
+
+    #[test]
+    fn a_segmented_control_answers_like_the_one_of_uikit() {
+        // The numbers are the ones UIKit answers with on iOS 27.
+        let toggle = |name: &str, is_on: bool| MockNode::check_box(name, Rc::new(Cell::new(is_on)));
+        for row in [choices(radio_button), choices(toggle)] {
+            row.segmented_control.set(true);
+            let (wrapper, _view) = wrapper_of_node(&row);
+            assert_eq!(3, wrapper.accessibility_element_count());
+            assert_eq!(11, wrapper.accessibility_container_type() as isize);
+            assert_eq!(0, wrapper.accessibility_traits().bits());
+            assert!(!wrapper.is_accessibility_element());
+            for (index, traits) in [(0, 0x1), (1, 0x9), (2, 0x1)] {
+                let segment = wrapper.get_accessibility_element_at(index).unwrap();
+                assert!(segment.is_accessibility_element());
+                assert_eq!(AccessibilityContainerType::None, segment.accessibility_container_type());
+                assert_eq!(traits, segment.accessibility_traits().bits());
+                assert_eq!(Some((index as usize, 3)), segment.segment_position());
+            }
+
+            // A choice shows at once, and a segment that is not shown is not counted.
+            assert!(wrapper.get_accessibility_element_at(2).unwrap().accessibility_activate());
+            assert_eq!(0x9, wrapper.get_accessibility_element_at(2).unwrap().accessibility_traits().bits());
+            row.children.borrow()[2].enabled.set(false);
+            row.children.borrow()[0].offscreen.set(true);
+            assert_eq!(2, wrapper.accessibility_element_count());
+            let last = wrapper.get_accessibility_element_at(1).unwrap();
+            assert_eq!(0x109, last.accessibility_traits().bits());
+            assert_eq!(Some((1, 2)), last.segment_position());
+        }
+    }
+
+    #[test]
+    fn choices_outside_a_segmented_control_are_no_segments() {
+        let (wrapper, _view) = wrapper_of_node(&choices(radio_button));
+        assert_eq!(3, wrapper.accessibility_element_count());
+        assert_eq!(AccessibilityContainerType::SemanticGroup, wrapper.accessibility_container_type());
+        let choice = wrapper.get_accessibility_element_at(0).unwrap();
+        assert_eq!(0, choice.accessibility_traits().bits());
+        assert_eq!(None, choice.segment_position());
     }
 
     #[test]
