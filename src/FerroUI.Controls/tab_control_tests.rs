@@ -931,6 +931,27 @@ fn tab_item_tab_strip_placement_should_be_correctly_set_for_new_items() {
     assert_eq!(vec![Some(Dock::Right), Some(Dock::Right)], placements(&target));
 }
 
+#[test]
+fn only_tabs_at_the_bottom_tell_assistive_technology_so() {
+    let _scope = start();
+
+    let target = TabControl::new();
+    target.set_template(tab_control_template());
+    target.set_items_source(placement_items());
+    apply_template(&target);
+
+    for (placement, is_bottom) in
+        [(Dock::Top, false), (Dock::Bottom, true), (Dock::Left, false), (Dock::Right, false)]
+    {
+        target.set_tab_strip_placement(placement);
+        for tab in tab_items(&target) {
+            let peer = crate::automation::peers::ControlAutomationPeer::create_peer_for_element(&tab);
+            let node = crate::automation::accessibility_adapter::accessibility_node_for_peer(&peer);
+            assert_eq!(is_bottom, node.is_bottom_tab(), "{placement:?}");
+        }
+    }
+}
+
 #[repr(C)]
 struct TestTopLevel {
     base: TopLevel,

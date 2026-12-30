@@ -10904,7 +10904,7 @@ dependencies = [
 [[package]]
 name = "wgpu-native"
 version = "0.0.0"
-source = "git+https://github.com/FerroUI/wgpu-native?rev=6eff65f#6eff65f35a9433feea3710a978ad6c019f5d6eec"
+source = "git+https://github.com/FerroUI/wgpu-native?rev=08b2dc7#08b2dc785428020fb1a17307cbe64bdfb83ccfcc"
 dependencies = [
  "ash",
  "bindgen",

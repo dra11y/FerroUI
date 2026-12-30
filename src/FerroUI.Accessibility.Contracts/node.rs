@@ -185,6 +185,10 @@ pub trait IAccessibilityNode: 'static {
     fn size_of_set(&self) -> Option<i32> {
         None
     }
+    /// Whether this node is a tab of a tab control that has its tabs at the bottom.
+    fn is_bottom_tab(&self) -> bool {
+        false
+    }
 
     // -- Geometry & coordinates --
 

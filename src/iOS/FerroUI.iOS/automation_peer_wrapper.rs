@@ -37,7 +37,13 @@ bitflags::bitflags! {
         const SELECTED = 8;
         const NOT_ENABLED = 256;
         const ADJUSTABLE = 4096;
+        /// `UIAccessibilityTraitTabBar`, for the row of the tabs: VoiceOver numbers the
+        /// elements inside it ("2 of 3").
+        const TAB_BAR = 1 << 15;
         const HEADER = 65536;
+        /// What each tab of a `UITabBar` has together with `BUTTON`: VoiceOver says "tab". The
+        /// headers of UIKit have no constant for it.
+        const TAB = 1 << 28;
     }
 }
 
@@ -128,6 +134,7 @@ pub(crate) fn traits_of(control_type: AccessibilityRole, is_enabled: bool) -> Ac
         AccessibilityRole::Header => traits |= AccessibilityTraits::HEADER,
         AccessibilityRole::Hyperlink => traits |= AccessibilityTraits::LINK,
         AccessibilityRole::Image => traits |= AccessibilityTraits::IMAGE,
+        AccessibilityRole::TabItem => traits |= AccessibilityTraits::BUTTON | AccessibilityTraits::TAB,
         _ => {}
     }
 
@@ -205,6 +212,10 @@ pub(crate) trait IWrapperView {
     /// The address of the view of a native control the view hosts, when the view of `handle`
     /// is a subview of it and is not hidden; `None` for a detached or hidden one.
     fn native_control_view(&self, handle: &dyn IPlatformHandle) -> Option<usize>;
+
+    /// What a tab bar of the system is called now, in the language of the application;
+    /// `None` while no assistive technology runs.
+    fn system_tab_bar_name(&self) -> Option<String>;
 }
 
 /// An accessibility element of a container: the wrapper of a node, or the view of a native
@@ -363,8 +374,26 @@ impl AutomationPeerWrapper {
         self.accessibility_identifier.borrow().clone()
     }
 
+    /// The name of the node. A row of tabs at the bottom without a name has the name of a tab
+    /// bar of the system, asked for each time: the system has none until VoiceOver runs.
     pub(crate) fn accessibility_label(&self) -> Option<String> {
-        self.accessibility_label.borrow().clone()
+        let label = self.accessibility_label.borrow().clone();
+        if label.as_ref().is_none_or(|label| label.trim().is_empty()) && self.is_bottom_tab_bar() {
+            return self.view.system_tab_bar_name().or(label);
+        }
+        label
+    }
+
+    /// Whether the element is a row of tabs: everything it shows is a tab, because VoiceOver
+    /// counts every element inside a tab bar.
+    fn is_tab_bar(&self) -> bool {
+        let children = self.node.children();
+        let mut shown = children.iter().filter(|child| !child.is_offscreen()).peekable();
+        shown.peek().is_some() && shown.all(|child| child.role() == AccessibilityRole::TabItem)
+    }
+
+    fn is_bottom_tab_bar(&self) -> bool {
+        self.is_tab_bar() && self.node.children().iter().any(|child| child.is_bottom_tab())
     }
 
     pub(crate) fn accessibility_hint(&self) -> Option<String> {
@@ -380,7 +409,9 @@ impl AutomationPeerWrapper {
     }
 
     pub(crate) fn accessibility_traits(&self) -> AccessibilityTraits {
-        self.accessibility_traits.get()
+        let mut traits = self.accessibility_traits.get();
+        traits.set(AccessibilityTraits::TAB_BAR, self.is_tab_bar());
+        traits
     }
 
     pub(crate) fn accessibility_responds_to_user_interaction(&self) -> bool {
@@ -388,11 +419,15 @@ impl AutomationPeerWrapper {
     }
 
     pub(crate) fn is_accessibility_element(&self) -> bool {
-        self.is_accessibility_element.get()
+        self.is_accessibility_element.get() && !self.is_tab_bar()
     }
 
     pub(crate) fn accessibility_container_type(&self) -> AccessibilityContainerType {
-        self.accessibility_container_type.get()
+        match self.accessibility_container_type.get() {
+            // VoiceOver says the name of a group when it enters it.
+            AccessibilityContainerType::None if self.is_tab_bar() => AccessibilityContainerType::SemanticGroup,
+            container_type => container_type,
+        }
     }
 
     pub(crate) fn set_accessibility_container_type(&self, value: AccessibilityContainerType) {
@@ -748,19 +783,22 @@ mod uikit {
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
     use objc2_foundation::{NSArray, NSInteger, NSObjectProtocol, NSString};
     use objc2_ui_kit::{
-        UIAccessibilityElement, UIAccessibilityPageScrolledNotification, UIAccessibilityPostNotification,
-        UIAccessibilityScrollDirection, UIView,
+        NSObjectUIAccessibility, UIAccessibilityElement, UIAccessibilityPageScrolledNotification,
+        UIAccessibilityPostNotification, UIAccessibilityScrollDirection, UITabBar, UIView,
     };
+    use std::cell::OnceCell;
     use std::rc::{Rc, Weak};
 
     /// What a wrapper asks of the view of the port.
     pub(crate) struct ViewWrapperHost {
         view: ObjcWeak<FerroView>,
+        /// A tab bar that is never shown, made when its name is first asked for.
+        tab_bar: OnceCell<Retained<UITabBar>>,
     }
 
     impl ViewWrapperHost {
         pub(crate) fn new(view: &Retained<FerroView>) -> Rc<Self> {
-            Rc::new(Self { view: ObjcWeak::from_retained(view) })
+            Rc::new(Self { view: ObjcWeak::from_retained(view), tab_bar: OnceCell::new() })
         }
     }
 
@@ -788,6 +826,12 @@ mod uikit {
             let subviews = view.subviews();
             let subview = subviews.iter().find(|subview| Retained::as_ptr(subview) as isize == handle.handle())?;
             (!subview.isHidden()).then_some(handle.handle() as usize)
+        }
+
+        fn system_tab_bar_name(&self) -> Option<String> {
+            let mtm = MainThreadMarker::new()?;
+            let tab_bar = self.tab_bar.get_or_init(|| UITabBar::new(mtm));
+            tab_bar.accessibilityLabel(mtm).map(|name| name.to_string())
         }
     }
 
@@ -1030,11 +1074,12 @@ mod tests {
         offset: (f64, f64),
         scaling: f64,
         page_scrolled: Cell<u32>,
+        tab_bar_name: Cell<Option<&'static str>>,
     }
 
     impl TestView {
         fn new() -> Rc<Self> {
-            Rc::new(Self { offset: (0.0, 0.0), scaling: 1.0, page_scrolled: Cell::new(0) })
+            Rc::new(Self { offset: (0.0, 0.0), scaling: 1.0, page_scrolled: Cell::new(0), tab_bar_name: Cell::new(None) })
         }
     }
 
@@ -1061,6 +1106,10 @@ mod tests {
         fn native_control_view(&self, handle: &dyn IPlatformHandle) -> Option<usize> {
             (handle.handle() % 2 == 1).then_some(handle.handle() as usize)
         }
+
+        fn system_tab_bar_name(&self) -> Option<String> {
+            self.tab_bar_name.get().map(str::to_string)
+        }
     }
 
     struct MockNode {
@@ -1071,6 +1120,7 @@ mod tests {
         automation_id: RefCell<Option<String>>,
         help_text: RefCell<Option<String>>,
         full_description: RefCell<Option<String>>,
+        bottom_tab: Cell<bool>,
         landmark: Cell<Option<AccessibilityLandmark>>,
         enabled: Cell<bool>,
         offscreen: Cell<bool>,
@@ -1097,6 +1147,7 @@ mod tests {
                 automation_id: RefCell::new(None),
                 help_text: RefCell::new(None),
                 full_description: RefCell::new(None),
+                bottom_tab: Cell::new(false),
                 landmark: Cell::new(None),
                 enabled: Cell::new(true),
                 offscreen: Cell::new(false),
@@ -1128,6 +1179,7 @@ mod tests {
                 automation_id: RefCell::new(None),
                 help_text: RefCell::new(None),
                 full_description: RefCell::new(None),
+                bottom_tab: Cell::new(false),
                 landmark: Cell::new(None),
                 enabled: Cell::new(true),
                 offscreen: Cell::new(false),
@@ -1153,6 +1205,7 @@ mod tests {
                 automation_id: RefCell::new(None),
                 help_text: RefCell::new(None),
                 full_description: RefCell::new(None),
+                bottom_tab: Cell::new(false),
                 landmark: Cell::new(None),
                 enabled: Cell::new(true),
                 offscreen: Cell::new(false),
@@ -1178,6 +1231,7 @@ mod tests {
                 automation_id: RefCell::new(None),
                 help_text: RefCell::new(None),
                 full_description: RefCell::new(None),
+                bottom_tab: Cell::new(false),
                 landmark: Cell::new(None),
                 enabled: Cell::new(true),
                 offscreen: Cell::new(false),
@@ -1203,6 +1257,7 @@ mod tests {
                 automation_id: RefCell::new(None),
                 help_text: RefCell::new(None),
                 full_description: RefCell::new(None),
+                bottom_tab: Cell::new(false),
                 landmark: Cell::new(None),
                 enabled: Cell::new(true),
                 offscreen: Cell::new(false),
@@ -1379,6 +1434,9 @@ mod tests {
         }
         fn landmark_type(&self) -> Option<AccessibilityLandmark> {
             self.landmark.get()
+        }
+        fn is_bottom_tab(&self) -> bool {
+            self.bottom_tab.get()
         }
         fn bounding_rectangle(&self) -> Rect {
             self.bounds.get()
@@ -1694,11 +1752,76 @@ mod tests {
     #[test]
     fn the_frame_of_an_element_is_its_bounds_on_the_screen() {
         let button = MockNode::button("Press", Rc::new(Cell::new(0)));
-        let view = Rc::new(TestView { offset: (5.0, 7.0), scaling: 2.0, page_scrolled: Cell::new(0) });
+        let view = Rc::new(TestView { offset: (5.0, 7.0), scaling: 2.0, page_scrolled: Cell::new(0), tab_bar_name: Cell::new(None) });
         let wrapper = AutomationPeerWrapper::new(view.clone(), button);
         wrapper.update_all_properties();
         assert_eq!(Rect::new(10.0, 14.0, 0.0, 0.0), wrapper.accessibility_frame());
         assert_eq!(0, view.page_scrolled.get());
+    }
+
+    /// A row of two tabs, at the bottom or at the top of their tab control.
+    fn tab_row(name: &str, at_bottom: bool) -> Rc<MockNode> {
+        let row = MockNode::panel(name);
+        for tab in ["Home", "Search"] {
+            let tab = MockNode::new(AccessibilityRole::TabItem, tab);
+            tab.bottom_tab.set(at_bottom);
+            row.add_child(tab);
+        }
+        row
+    }
+
+    #[test]
+    fn a_row_of_tabs_has_the_traits_uikit_gives_a_tab_bar_and_its_tabs() {
+        // The numbers are the ones UIKit answers with on iOS 27.
+        for at_bottom in [true, false] {
+            let row = tab_row("", at_bottom);
+            row.control_element.set(true);
+            let (wrapper, _view) = wrapper_of_node(&row);
+            assert_eq!(2, wrapper.accessibility_element_count());
+            assert_eq!(0x8000, wrapper.accessibility_traits().bits());
+            assert_eq!(4, wrapper.accessibility_container_type() as isize);
+            assert!(!wrapper.is_accessibility_element());
+            for index in 0..2 {
+                let tab = wrapper.get_accessibility_element_at(index).unwrap();
+                assert_eq!(0x1000_0001, tab.accessibility_traits().bits());
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_with_anything_but_tabs_is_no_tab_bar() {
+        let row = tab_row("", true);
+        let button = MockNode::button("Add", Rc::new(Cell::new(0)));
+        row.add_child(button.clone());
+        let (wrapper, view) = wrapper_of_node(&row);
+        view.tab_bar_name.set(Some("Tab Bar"));
+        assert_eq!(3, wrapper.accessibility_element_count());
+        assert_eq!(0, wrapper.accessibility_traits().bits());
+        assert_eq!(Some(String::new()), wrapper.accessibility_label());
+
+        button.offscreen.set(true);
+        assert_eq!(0x8000, wrapper.accessibility_traits().bits());
+    }
+
+    #[test]
+    fn a_row_of_tabs_at_the_bottom_asks_the_system_for_its_name_each_time() {
+        let (wrapper, view) = wrapper_of_node(&tab_row("", true));
+        wrapper.update_all_properties();
+        assert_eq!(Some(String::new()), wrapper.accessibility_label());
+        view.tab_bar_name.set(Some("Tab Bar"));
+        assert_eq!(Some("Tab Bar".to_string()), wrapper.accessibility_label());
+        view.tab_bar_name.set(Some("Barre d’onglets"));
+        assert_eq!(Some("Barre d’onglets".to_string()), wrapper.accessibility_label());
+    }
+
+    #[test]
+    fn a_name_of_the_application_wins_and_a_row_at_the_top_has_no_name_of_the_system() {
+        for (name, at_bottom) in [("Sections", true), ("Sections", false), ("", false)] {
+            let (wrapper, view) = wrapper_of_node(&tab_row(name, at_bottom));
+            view.tab_bar_name.set(Some("Tab Bar"));
+            wrapper.update_all_properties();
+            assert_eq!(Some(name.to_string()), wrapper.accessibility_label());
+        }
     }
 
     #[test]

@@ -75,6 +75,7 @@ All notable changes to FerroUI are recorded in this file. The format follows [Ke
 
 ### Fixed
 
+- **VoiceOver on iOS reads tabs like those of a `UITabBar`** (`ferroui-ios`, `ferroui-controls`, `ferroui-accessibility-contracts`): "tab", "selected" and "2 of 3", and "tab bar" in the language of the application for a tab control with its tabs at the bottom. A row of tabs with a name of the application keeps that name. `IAccessibilityNode::is_bottom_tab` is new.
 - Animations and transitions go on in frames a program plays by hand (`force_render_timer_tick` of the headless platform, `ForceRenderTimerTick` of FerroUI.DotNet) (`ferroui-headless`, `ferroui-base`, docs/porting/DEVIATIONS.md).
 - FerroUI.DotNet: code that listens or binds to a part of a template hears the size of the font, the weight and the letter spacing the part inherits; and the memory of elements a program dropped is given back also where the collector runs again before the last look for them has ended.
 - **An adorner follows what it adorns in every case** (`ferroui-base`, docs/porting/DEVIATIONS.md): it is placed again when that visual goes to another parent, and drawn again when a clip above the visual, or whether the adorner is clipped at all, changes. Before, it showed the old place or the old cut until something else moved it.
