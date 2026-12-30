@@ -37,15 +37,15 @@
         <Border x:Name="LayoutRoot" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
           <StackPanel Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Center">
             <Grid x:Name="IconContainer" Width="56" Height="32" TemplatedControl.IsTemplateFocusTarget="True">
-              <Border x:Name="SelectionIndicator" IsVisible="{TemplateBinding IndicatorTemplate, Converter={x:Static ObjectConverters.IsNull}}" CornerRadius="16" Background="{DynamicResource MaterialSecondaryContainerBrush}" RenderTransformOrigin="50%,50%" RenderTransform="scaleX(0)" Opacity="0">
-                <Border.Transitions>
+              <!-- TabControl slides the pill from tab to tab. A transition of its opacity or its
+                   transform here would run at the same time and break the pill apart. -->
+              <SelectionIndicator x:Name="SelectionIndicator" IsVisible="{TemplateBinding IndicatorTemplate, Converter={x:Static ObjectConverters.IsNull}}" RadiusX="16" RadiusY="16" Fill="{DynamicResource MaterialSecondaryContainerBrush}" Opacity="0">
+                <SelectionIndicator.Transitions>
                   <Transitions>
-                    <BrushTransition Property="Background" Duration="{DynamicResource MaterialMotionFastEffectsDuration}" Easing="{DynamicResource MaterialMotionFastEffectsEasing}" />
-                    <TransformOperationsTransition Property="RenderTransform" Duration="{DynamicResource MaterialMotionDefaultSpatialDuration}" Easing="{DynamicResource MaterialMotionDefaultSpatialEasing}" />
-                    <MaterialDoubleTransition Property="Opacity" Duration="{DynamicResource MaterialMotionFastEffectsDuration}" Easing="{DynamicResource MaterialMotionFastEffectsEasing}" />
+                    <BrushTransition Property="Fill" Duration="{DynamicResource MaterialMotionFastEffectsDuration}" Easing="{DynamicResource MaterialMotionFastEffectsEasing}" />
                   </Transitions>
-                </Border.Transitions>
-              </Border>
+                </SelectionIndicator.Transitions>
+              </SelectionIndicator>
               <Border x:Name="StateLayer" Background="Transparent" CornerRadius="16" IsHitTestVisible="False" />
               <MaterialRipple x:Name="Ripple" Fill="{TemplateBinding Foreground}" CornerRadius="16" ReducedMotion="{DynamicResource MaterialReducedMotion}" />
               <ContentPresenter x:Name="CustomIndicator" Content="{TemplateBinding DataContext}" ContentTemplate="{TemplateBinding IndicatorTemplate}" IsVisible="{TemplateBinding IndicatorTemplate, Converter={x:Static ObjectConverters.IsNotNull}}" Opacity="0" />
@@ -64,9 +64,11 @@
     </Style>
     <Style Selector="^:selected">
       <Setter Property="Foreground" Value="{DynamicResource MaterialSecondaryBrush}" />
-      <Style Selector="^ /template/ Border#SelectionIndicator">
-        <Setter Property="Background" Value="{DynamicResource MaterialSecondaryContainerBrush}" />
-        <Setter Property="RenderTransform" Value="scaleX(1)" />
+      <!-- The pill starts at the tab before, so it is drawn past the bounds of its own tab, and
+           under the icons of the others. -->
+      <Setter Property="ClipToBounds" Value="False" />
+      <Setter Property="ZIndex" Value="-1" />
+      <Style Selector="^ /template/ SelectionIndicator#SelectionIndicator">
         <Setter Property="Opacity" Value="1" />
       </Style>
       <Style Selector="^ /template/ ContentPresenter#CustomIndicator"><Setter Property="Opacity" Value="1"/></Style>

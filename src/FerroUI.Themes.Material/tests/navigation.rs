@@ -14,7 +14,8 @@ use ferroui_controls::testing::{
     MockWindowingPlatform, TestServices, UnitTestApplication, UnitTestApplicationScope,
 };
 use ferroui_controls::{
-    Application, Border, ComboBox, ComboBoxItem, Control, Dock, TabControl, TabItem, Window,
+    Application, Border, ComboBox, ComboBoxItem, Control, Dock, SelectionIndicator, TabControl,
+    TabItem, Window,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -127,15 +128,58 @@ fn bottom_navigation_shares_width_and_updates_selected_page() {
     let icon: Ref<ferroui_controls::presenters::ContentPresenter> = named(&realized[1], "Icon");
     let label: Ref<ferroui_controls::presenters::ContentPresenter> =
         named(&realized[1], "PART_ContentPresenter");
-    let indicator: Ref<Border> = named(&realized[1], "SelectionIndicator");
+    let indicator: Ref<SelectionIndicator> = named(&realized[1], "SelectionIndicator");
     assert_eq!(
         root.opacity(),
         1.0,
         "disabled navigation must not fade its selected pill"
     );
-    assert_eq!(indicator.background().unwrap().opacity(), 1.0);
+    assert_eq!(indicator.fill().unwrap().opacity(), 1.0);
     assert_eq!(icon.foreground().unwrap().opacity(), 0.38);
     assert_eq!(label.foreground().unwrap().opacity(), 0.38);
+    window.close();
+}
+
+/// The clock stands still, so a transition of the template would leave its property at the value
+/// it starts from.
+#[test]
+fn only_the_tab_control_moves_the_pill_and_no_tab_cuts_it_off_or_covers_its_icon_with_it() {
+    let _app = app();
+    let pages = TabbedPage::new();
+    for header in ["Home", "Library", "Settings"] {
+        let page = ContentPage::new();
+        page.set_header(Some(Rc::new(header.to_owned())));
+        pages.pages().expect("pages collection").add(page.upcast());
+    }
+    pages.set_selected_index(0);
+    let window = window(Control::boxed(&pages));
+    let tabs: Ref<TabControl> = named(&pages, "PART_TabControl");
+    let items: Vec<Ref<TabItem>> = tabs
+        .get_visual_descendants()
+        .filter_map(|node| node.cast())
+        .collect();
+    for selected in [2, 0, 1] {
+        tabs.set_selected_index(selected);
+        window.update_layout();
+        for (index, item) in items.iter().enumerate() {
+            let pill: Ref<SelectionIndicator> = named(item, "SelectionIndicator");
+            let is_selected = index as i32 == selected;
+            assert_eq!(pill.opacity(), if is_selected { 1.0 } else { 0.0 });
+            assert!(
+                pill.render_transform().is_none(),
+                "the slide has the pill to itself"
+            );
+            assert_eq!(
+                item.clip_to_bounds(),
+                !is_selected,
+                "the pill on its way crosses the bounds of the selected tab only"
+            );
+            assert!(
+                is_selected || item.z_index() > items[selected as usize].z_index(),
+                "the pill passes under the icons of the other tabs"
+            );
+        }
+    }
     window.close();
 }
 
