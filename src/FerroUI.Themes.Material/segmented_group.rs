@@ -495,6 +495,9 @@ impl AutomationPeerImpl for MaterialSegmentedGroupAutomationPeer {
     fn is_content_element_core(_: &Self) -> bool {
         true
     }
+    fn is_segmented_control_core(_: &Self) -> bool {
+        true
+    }
     fn get_class_name_core(_: &Self) -> String {
         "MaterialSegmentedGroup".into()
     }

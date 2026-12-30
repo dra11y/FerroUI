@@ -6986,3 +6986,6 @@
 6985	method ferroui_controls::templates::ContentOnDemand::is_waiting
 6986	trait_method ferroui_controls::documents::IInlineHost::invalidate_styles
 6987	method ferroui_controls::AppBuilder::with_data_annotations_validation
+6988	method ferroui_controls::automation::peers::AutomationPeer::is_segmented_control
+6989	trait_method ferroui_controls::automation::IAccessibilityNode::is_bottom_tab
+6990	trait_method ferroui_controls::automation::IAccessibilityNode::is_segmented_control

@@ -13,7 +13,7 @@ use ferroui_base::layout::{HorizontalAlignment, VerticalAlignment};
 use ferroui_base::media::FlowDirection;
 use ferroui_base::reactive::{IDisposable, IObservable, IObserver, LightweightSubject};
 use ferroui_base::{CornerRadius, ObjectType, Ref, Visual};
-use ferroui_controls::automation::AutomationProperties;
+use ferroui_controls::automation::{AutomationProperties, accessibility_node_for_peer};
 use ferroui_controls::automation::peers::{
     AutomationControlType, ControlAutomationPeer, RadioButtonAutomationPeer,
     ToggleButtonAutomationPeer,
@@ -301,6 +301,9 @@ fn selection_provider_and_children_report_their_native_accessibility_roles() {
             peer.get_automation_control_type()
         );
         assert_eq!("View options", peer.get_name());
+        assert!(accessibility_node_for_peer(&peer).is_segmented_control());
+        let child_peer = ControlAutomationPeer::create_peer_for_element(&child);
+        assert!(!accessibility_node_for_peer(&child_peer).is_segmented_control());
         let provider = peer
             .get_provider::<dyn ISelectionProvider>()
             .expect("group selection provider");

@@ -73,6 +73,7 @@ pub mod enums {
             2 => Ok(::ferroui_ios::automation_peer_wrapper::AccessibilityContainerType::List),
             3 => Ok(::ferroui_ios::automation_peer_wrapper::AccessibilityContainerType::Landmark),
             4 => Ok(::ferroui_ios::automation_peer_wrapper::AccessibilityContainerType::SemanticGroup),
+            11 => Ok(::ferroui_ios::automation_peer_wrapper::AccessibilityContainerType::SegmentedControl),
             _ => Err(shim::fault(shim::FERRO_INVALID_ARGUMENT, "the value is not a member of the enumeration")),
         }
     }
@@ -85,6 +86,7 @@ pub mod enums {
             ::ferroui_ios::automation_peer_wrapper::AccessibilityContainerType::List => 2,
             ::ferroui_ios::automation_peer_wrapper::AccessibilityContainerType::Landmark => 3,
             ::ferroui_ios::automation_peer_wrapper::AccessibilityContainerType::SemanticGroup => 4,
+            ::ferroui_ios::automation_peer_wrapper::AccessibilityContainerType::SegmentedControl => 11,
         }
     }
 

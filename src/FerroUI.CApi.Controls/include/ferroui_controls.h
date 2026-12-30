@@ -4396,6 +4396,10 @@ FerroStatus ferro_automation_peer_is_control_element(FerroHandle object, bool* o
 // ferro_last_error(). UI thread only.
 FerroStatus ferro_automation_peer_is_dialog(FerroHandle object, bool* out);
 
+// Calls `ferroui_controls::automation::peers::AutomationPeer::is_segmented_control`. Returns FERRO_OK, or a negative status with the message in
+// ferro_last_error(). UI thread only.
+FerroStatus ferro_automation_peer_is_segmented_control(FerroHandle object, bool* out);
+
 // Calls `ferroui_controls::automation::peers::AutomationPeer::is_enabled`. Returns FERRO_OK, or a negative status with the message in
 // ferro_last_error(). UI thread only.
 FerroStatus ferro_automation_peer_is_enabled(FerroHandle object, bool* out);
@@ -27025,6 +27029,14 @@ FerroStatus ferro_i_accessibility_node_position_in_set(FerroHandle this, int32_t
 // Calls `ferroui_controls::automation::IAccessibilityNode::size_of_set`. Returns FERRO_OK, or a negative status with the message in
 // ferro_last_error(). UI thread only.
 FerroStatus ferro_i_accessibility_node_size_of_set(FerroHandle this, int32_t* out, bool* present);
+
+// Calls `ferroui_controls::automation::IAccessibilityNode::is_bottom_tab`. Returns FERRO_OK, or a negative status with the message in
+// ferro_last_error(). UI thread only.
+FerroStatus ferro_i_accessibility_node_is_bottom_tab(FerroHandle this, bool* out);
+
+// Calls `ferroui_controls::automation::IAccessibilityNode::is_segmented_control`. Returns FERRO_OK, or a negative status with the message in
+// ferro_last_error(). UI thread only.
+FerroStatus ferro_i_accessibility_node_is_segmented_control(FerroHandle this, bool* out);
 
 // Calls `ferroui_controls::automation::IAccessibilityNode::bounding_rectangle`. Returns FERRO_OK, or a negative status with the message in
 // ferro_last_error(). UI thread only.
